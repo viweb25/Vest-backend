@@ -99,14 +99,96 @@ export class EmailService {
   }
 
   async sendVerificationEmail(to: string, token: string) {
-    const url = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/verify-email?token=${token}`;
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const url = `${frontendUrl}/verify-email?token=${token}`;
     const mailOptions = {
       from: process.env.SMTP_FROM || '"Vest Solutions" <noreply@vestsolutions.com>',
       to,
-      subject: 'Verify your email address',
-      html: `<p>Please verify your email by clicking the link below:</p><p><a href="${url}">${url}</a></p>`,
+      subject: 'Verify your email address - Vest Solutions',
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
+          <div style="margin-bottom: 24px;">
+            <h1 style="color: #0B2340; font-size: 22px; font-weight: 700; margin: 0;">Vest Solutions</h1>
+          </div>
+          <h2 style="color: #1e293b; font-size: 18px; font-weight: 600; margin-top: 0; margin-bottom: 12px;">Confirm your email address</h2>
+          <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">
+            Thank you for registering with Vest Solutions! To complete your registration and activate your account, please verify your email address by clicking the button below:
+          </p>
+          <div style="margin: 28px 0; text-align: center;">
+            <a href="${url}" target="_blank" style="background-color: #0B2340; color: #ffffff; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 15px; display: inline-block;">
+              Verify Email Address
+            </a>
+          </div>
+          <p style="color: #64748b; font-size: 13px; line-height: 1.5; margin: 24px 0 0 0;">
+            If the button doesn't work, copy and paste this link in your browser:<br/>
+            <a href="${url}" style="color: #2563eb; word-break: break-all;">${url}</a>
+          </p>
+          <div style="margin-top: 32px; padding-top: 20px; border-top: 1px solid #f1f5f9; color: #94a3b8; font-size: 12px; line-height: 1.5;">
+            <p style="margin: 0;">This verification link will expire in 24 hours.</p>
+            <p style="margin: 4px 0 0 0;">If you didn't create an account with Vest Solutions, you can safely ignore this email.</p>
+          </div>
+        </div>
+      `,
     };
     await this.sendMailWithFallback(mailOptions, 'Verification Email');
+  }
+
+  async sendEmailChangeVerification(newEmail: string, token: string) {
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const url = `${frontendUrl}/verify-email?token=${token}`;
+    const mailOptions = {
+      from: process.env.SMTP_FROM || '"Vest Solutions" <noreply@vestsolutions.com>',
+      to: newEmail,
+      subject: 'Confirm your new email address - Vest Solutions',
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
+          <div style="margin-bottom: 24px;">
+            <h1 style="color: #0B2340; font-size: 22px; font-weight: 700; margin: 0;">Vest Solutions</h1>
+          </div>
+          <h2 style="color: #1e293b; font-size: 18px; font-weight: 600; margin-top: 0; margin-bottom: 12px;">Confirm Email Address Change</h2>
+          <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">
+            You requested to change your account email to <strong>${newEmail}</strong>. Please confirm this change by clicking the button below:
+          </p>
+          <div style="margin: 28px 0; text-align: center;">
+            <a href="${url}" target="_blank" style="background-color: #0B2340; color: #ffffff; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 15px; display: inline-block;">
+              Confirm Email Change
+            </a>
+          </div>
+          <p style="color: #64748b; font-size: 13px; line-height: 1.5; margin: 24px 0 0 0;">
+            If the button doesn't work, copy and paste this link in your browser:<br/>
+            <a href="${url}" style="color: #2563eb; word-break: break-all;">${url}</a>
+          </p>
+          <div style="margin-top: 32px; padding-top: 20px; border-top: 1px solid #f1f5f9; color: #94a3b8; font-size: 12px; line-height: 1.5;">
+            <p style="margin: 0;">This confirmation link will expire in 24 hours.</p>
+            <p style="margin: 4px 0 0 0;">If you did not request this change, please ignore this email or secure your account.</p>
+          </div>
+        </div>
+      `,
+    };
+    await this.sendMailWithFallback(mailOptions, 'Email Change Verification');
+  }
+
+  async sendEmailChangeAlert(oldEmail: string, newEmail: string) {
+    const mailOptions = {
+      from: process.env.SMTP_FROM || '"Vest Solutions" <noreply@vestsolutions.com>',
+      to: oldEmail,
+      subject: 'Security Notice: Your email address was updated - Vest Solutions',
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
+          <div style="margin-bottom: 24px;">
+            <h1 style="color: #0B2340; font-size: 22px; font-weight: 700; margin: 0;">Vest Solutions</h1>
+          </div>
+          <h2 style="color: #1e293b; font-size: 18px; font-weight: 600; margin-top: 0; margin-bottom: 12px;">Email Address Updated</h2>
+          <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">
+            The email address associated with your Vest Solutions account has been successfully changed to <strong>${newEmail}</strong>.
+          </p>
+          <p style="color: #64748b; font-size: 13px; line-height: 1.5;">
+            If you did not authorize this change, please contact our support team immediately.
+          </p>
+        </div>
+      `,
+    };
+    await this.sendMailWithFallback(mailOptions, 'Email Change Alert');
   }
 
   async sendPasswordResetEmail(to: string, token: string) {
@@ -391,6 +473,140 @@ export class EmailService {
     };
 
     await this.sendMailWithFallback(mailOptions, 'Admin Booking Notification Email');
+  }
+
+  private escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  async sendConsultationNotificationToAdmin(consultation: {
+    referenceId: string;
+    productId: string;
+    productName: string;
+    productType?: string | null;
+    productCategory?: string | null;
+    productDescription?: string | null;
+    name: string;
+    companyName: string;
+    email: string;
+    phoneCountryCode: string;
+    phone: string;
+    designation?: string | null;
+    location?: string | null;
+    requirements?: string | null;
+  }) {
+    const adminEmail =
+      process.env.CONSULTATION_TO_EMAIL ||
+      process.env.ADMIN_EMAIL ||
+      'admin@viwebsync.com';
+    const fullPhone = `${consultation.phoneCountryCode || '+91'} ${consultation.phone}`.trim();
+    const designation = consultation.designation?.trim() || 'Not specified';
+    const location = consultation.location?.trim() || 'Not specified';
+    const requirements =
+      consultation.requirements?.trim() || 'No additional technical notes provided.';
+
+    const mailOptions = {
+      from:
+        process.env.SMTP_FROM ||
+        `"Vest Solutions Alert" <${process.env.SMTP_USER || 'alerts@vestsolutions.com'}>`,
+      to: adminEmail,
+      replyTo: consultation.email,
+      subject: `[${consultation.referenceId}] Technical Consultation: ${consultation.productName} — ${consultation.companyName}`,
+      text: [
+        `Reference ID: ${consultation.referenceId}`,
+        `Selected Product: ${consultation.productName}${consultation.productType ? ` (${consultation.productType})` : ''}`,
+        `Category: ${consultation.productCategory || 'N/A'}`,
+        `Product Description: ${consultation.productDescription || 'N/A'}`,
+        '',
+        `Name: ${consultation.name}`,
+        `Company Name: ${consultation.companyName}`,
+        `Designation: ${designation}`,
+        `Email: ${consultation.email}`,
+        `Phone: ${fullPhone}`,
+        `Location: ${location}`,
+        '',
+        'Technical Requirements & Notes:',
+        requirements,
+      ].join('\n'),
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #0B2340; padding: 24px; max-width: 640px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0;">
+          <div style="height: 4px; background: #E7651A; margin: -24px -24px 20px -24px;"></div>
+          <p style="font-size: 12px; font-weight: bold; letter-spacing: 1px; color: #E7651A; text-transform: uppercase; margin: 0 0 8px;">
+            Technical Consultation Request &middot; ${this.escapeHtml(consultation.referenceId)}
+          </p>
+          <h2 style="margin: 0 0 16px; font-size: 22px; color: #0B2340;">${this.escapeHtml(consultation.productName)}</h2>
+          <div style="background: #F4F6F9; border-left: 4px solid #E7651A; padding: 12px 16px; margin-bottom: 20px;">
+            <div style="font-size: 12px; font-weight: bold; color: #536578; margin-bottom: 4px;">
+              ${this.escapeHtml(consultation.productCategory || 'Product')}${consultation.productType ? ` &middot; ${this.escapeHtml(consultation.productType)}` : ''}
+            </div>
+            <div style="font-size: 13px; color: #0B2340; line-height: 1.5;">
+              ${this.escapeHtml(consultation.productDescription || 'N/A')}
+            </div>
+          </div>
+          <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
+            <tr><td style="padding: 6px 0; font-weight: bold; width: 170px;">Name:</td><td>${this.escapeHtml(consultation.name)}</td></tr>
+            <tr><td style="padding: 6px 0; font-weight: bold;">Company:</td><td>${this.escapeHtml(consultation.companyName)}</td></tr>
+            <tr><td style="padding: 6px 0; font-weight: bold;">Designation:</td><td>${this.escapeHtml(designation)}</td></tr>
+            <tr><td style="padding: 6px 0; font-weight: bold;">Email:</td><td><a href="mailto:${this.escapeHtml(consultation.email)}" style="color: #1D79C5;">${this.escapeHtml(consultation.email)}</a></td></tr>
+            <tr><td style="padding: 6px 0; font-weight: bold;">Phone:</td><td>${this.escapeHtml(fullPhone)}</td></tr>
+            <tr><td style="padding: 6px 0; font-weight: bold;">Location:</td><td>${this.escapeHtml(location)}</td></tr>
+          </table>
+          <div style="margin-top: 18px; padding-top: 14px; border-top: 1px solid #E2E8F0;">
+            <p style="margin: 0 0 6px; font-weight: bold; font-size: 13px;">Technical Requirements &amp; Notes:</p>
+            <p style="margin: 0; font-size: 14px; line-height: 1.6; white-space: pre-wrap;">${this.escapeHtml(requirements)}</p>
+          </div>
+        </div>
+      `,
+    };
+
+    return this.sendMailWithFallback(mailOptions, 'Product Consultation Admin Email');
+  }
+
+  async sendConsultationConfirmationToUser(consultation: {
+    referenceId: string;
+    productName: string;
+    name: string;
+    companyName: string;
+    email: string;
+    phoneCountryCode: string;
+    phone: string;
+  }) {
+    const fullPhone = `${consultation.phoneCountryCode || '+91'} ${consultation.phone}`.trim();
+    const mailOptions = {
+      from:
+        process.env.SMTP_FROM ||
+        `"Vest Solutions" <${process.env.SMTP_USER || 'noreply@vestsolutions.com'}>`,
+      to: consultation.email,
+      subject: `[${consultation.referenceId}] Technical Enquiry Received — ${consultation.productName}`,
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #0B2340; padding: 24px; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0;">
+          <div style="height: 4px; background: #E7651A; margin: -24px -24px 20px -24px;"></div>
+          <p style="font-size: 11px; font-weight: bold; letter-spacing: 1px; color: #E7651A; text-transform: uppercase; margin: 0 0 8px;">
+            VEST Innovation &middot; Technical Consultation
+          </p>
+          <h2 style="margin: 0 0 12px; font-size: 20px; color: #0B2340;">Enquiry Confirmed (${this.escapeHtml(consultation.referenceId)})</h2>
+          <p style="font-size: 14px; line-height: 1.6; color: #475569;">
+            Dear <strong>${this.escapeHtml(consultation.name)}</strong>, thank you for submitting your technical enquiry for <strong>${this.escapeHtml(consultation.productName)}</strong>. Our engineering specialist will connect with you shortly.
+          </p>
+          <div style="background: #F8FAFC; border: 1px solid #E2E8F0; padding: 14px 16px; margin: 18px 0; font-size: 13px;">
+            <div><strong>Reference ID:</strong> ${this.escapeHtml(consultation.referenceId)}</div>
+            <div style="margin-top: 4px;"><strong>Selected Product:</strong> ${this.escapeHtml(consultation.productName)}</div>
+            <div style="margin-top: 4px;"><strong>Company:</strong> ${this.escapeHtml(consultation.companyName)}</div>
+            <div style="margin-top: 4px;"><strong>Phone:</strong> ${this.escapeHtml(fullPhone)}</div>
+          </div>
+          <p style="font-size: 12px; color: #94a3b8; margin-top: 20px;">
+            &copy; ${new Date().getFullYear()} VEST Innovations Private Limited. All rights reserved.
+          </p>
+        </div>
+      `,
+    };
+
+    return this.sendMailWithFallback(mailOptions, 'Product Consultation User Confirmation Email');
   }
 }
 

@@ -46,5 +46,21 @@ export const resetPasswordSchema = z.object({
 export const verifyEmailSchema = z.object({
   body: z.object({
     token: z.string().min(1, 'Token is required'),
+  }).optional(),
+  query: z.object({
+    token: z.string().min(1, 'Token is required'),
+  }).optional(),
+});
+
+export const resendVerificationSchema = z.object({
+  body: z.object({
+    email: z.string().email('Invalid email format').transform((val) => val.toLowerCase()),
+  }),
+});
+
+export const changeEmailSchema = z.object({
+  body: z.object({
+    newEmail: z.string().email('Invalid email format').transform((val) => val.toLowerCase()),
+    password: z.string().optional(),
   }),
 });

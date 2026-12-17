@@ -36,6 +36,24 @@ describe('Auth Endpoints', () => {
     expect(res.body.success).toBe(false);
   });
 
+  it('should return 400 when verifying email without token', async () => {
+    const res = await request(app)
+      .post('/api/auth/verify-email')
+      .send({});
+    
+    expect(res.statusCode).toBe(400);
+    expect(res.body.success).toBe(false);
+  });
+
+  it('should return 400 when resending verification with invalid email', async () => {
+    const res = await request(app)
+      .post('/api/auth/resend-verification')
+      .send({ email: 'not-an-email' });
+    
+    expect(res.statusCode).toBe(400);
+    expect(res.body.success).toBe(false);
+  });
+
   it('health endpoint should return 200', async () => {
     const res = await request(app).get('/health');
     expect(res.statusCode).toBe(200);

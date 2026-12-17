@@ -141,6 +141,53 @@ export class AuthController {
       next(error);
     }
   }
+
+  async verifyEmail(req: Request, res: Response, next: NextFunction) {
+    try {
+      const token = (req.body?.token || req.query?.token) as string;
+      if (!token) {
+        return res.status(400).json({
+          success: false,
+          message: 'Verification token is required',
+        });
+      }
+
+      const result = await authService.verifyEmail(token);
+      res.json({
+        success: true,
+        ...result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async resendVerification(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { email } = req.body;
+      const result = await authService.resendVerification(email);
+      res.json({
+        success: true,
+        ...result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async changeEmail(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw new Error('User missing from request');
+      const { newEmail, password } = req.body;
+      const result = await authService.requestEmailChange(req.user.id, newEmail, password);
+      res.json({
+        success: true,
+        ...result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const authController = new AuthController();

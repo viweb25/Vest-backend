@@ -17,6 +17,7 @@ export class ProfileService {
     }
     
     return {
+      name: user.name,
       fullName: user.name,
       email: user.email,
       companyName: profile?.companyName || null,
@@ -30,10 +31,11 @@ export class ProfileService {
   }
 
   async updateProfile(userId: string, data: any) {
-    if (data.fullName) {
+    const nameToUpdate = data.name !== undefined ? data.name : data.fullName;
+    if (nameToUpdate && typeof nameToUpdate === 'string') {
       await prisma.user.update({
         where: { id: userId },
-        data: { name: data.fullName },
+        data: { name: nameToUpdate.trim() },
       });
     }
 

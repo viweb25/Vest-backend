@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authController } from '../controllers/auth.controller';
 import { validate } from '../middleware/validate.middleware';
-import { loginSchema, registerSchema } from '../validators/auth.validator';
+import { loginSchema, registerSchema, verifyEmailSchema, resendVerificationSchema, changeEmailSchema } from '../validators/auth.validator';
 import { requireAuth } from '../middleware/auth.middleware';
 import { loginRateLimiter } from '../middleware/rate-limit.middleware';
 
@@ -14,6 +14,12 @@ router.post('/login', loginRateLimiter, validate(loginSchema), authController.lo
 router.post('/logout', requireAuth, authController.logout);
 router.post('/refresh', authController.refresh);
 router.get('/me', requireAuth, authController.getMe);
+router.post('/change-email', requireAuth, validate(changeEmailSchema), authController.changeEmail);
+
+// Email Verification
+router.post('/verify-email', validate(verifyEmailSchema), authController.verifyEmail);
+router.get('/verify-email', authController.verifyEmail);
+router.post('/resend-verification', validate(resendVerificationSchema), authController.resendVerification);
 
 // OAuth Routes
 router.get('/google', oauthController.googleLogin.bind(oauthController));
@@ -22,7 +28,6 @@ router.get('/github', oauthController.githubLogin.bind(oauthController));
 router.get('/github/callback', oauthController.githubCallback.bind(oauthController));
 
 // Stub routes for future implementation
-// router.post('/verify-email', validate(verifyEmailSchema), authController.verifyEmail);
 // router.post('/forgot-password', validate(forgotPasswordSchema), authController.forgotPassword);
 // router.post('/reset-password', validate(resetPasswordSchema), authController.resetPassword);
 

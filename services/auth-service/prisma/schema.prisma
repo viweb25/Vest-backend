@@ -42,6 +42,7 @@ model User {
   loginAttempts           LoginAttempt[]
   auditLogs               AuditLog[]
   requirements            Requirement[]
+  productConsultations    ProductConsultation[]
 
   @@map("users")
 }
@@ -211,4 +212,43 @@ model Requirement {
   @@index([status])
   @@index([createdAt])
   @@map("requirements")
+}
+
+enum ConsultationStatus {
+  NEW
+  CONTACTED
+  SCHEDULED
+  CLOSED
+}
+
+model ProductConsultation {
+  id                 String             @id @default(uuid())
+  referenceId        String             @unique
+  userId             String?
+  productId          String
+  productName        String
+  productType        String?
+  productCategory    String?
+  productDescription String?            @db.Text
+  name               String
+  companyName        String
+  email              String
+  phoneCountryCode   String             @default("+91")
+  phone              String
+  designation        String?
+  location           String?
+  requirements       String?            @db.Text
+  status             ConsultationStatus @default(NEW)
+  emailSent          Boolean            @default(false)
+  ipAddress          String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([email])
+  @@index([productId])
+  @@index([createdAt])
+  @@map("product_consultations")
 }
