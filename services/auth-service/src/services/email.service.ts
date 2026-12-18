@@ -3,12 +3,13 @@ import { logger } from '../utils/logger';
 
 export class EmailService {
   private transporter: nodemailer.Transporter | null = null;
+  private initPromise: Promise<void> | null = null;
 
   constructor() {
-    this.initTransporter();
+    this.initPromise = this.initTransporter();
   }
 
-  private async initTransporter() {
+  private async initTransporter(): Promise<void> {
     if (process.env.NODE_ENV === 'test') {
       this.transporter = {
         sendMail: async () => ({ messageId: 'test-message-id' }),
@@ -17,17 +18,52 @@ export class EmailService {
     }
 
     try {
-      if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD) {
+      const smtpPass = process.env.SMTP_PASSWORD || process.env.SMTP_PASS;
+      if (process.env.SMTP_HOST && process.env.SMTP_USER && smtpPass) {
+        const port = parseInt(process.env.SMTP_PORT || '587', 10);
+        const secure = process.env.SMTP_SECURE === 'true' || port === 465;
+
         this.transporter = nodemailer.createTransport({
           host: process.env.SMTP_HOST,
-          port: parseInt(process.env.SMTP_PORT || '587', 10),
-          secure: process.env.SMTP_SECURE === 'true' || process.env.SMTP_PORT === '465',
+          port,
+          secure,
           auth: {
             user: process.env.SMTP_USER,
-            pass: process.env.SMTP_PASSWORD,
+            pass: smtpPass,
           },
         });
+
+        this.transporter
+          .verify()
+          .then(() => {
+            logger.info({
+              message: 'Primary SMTP transporter verified and ready',
+              host: process.env.SMTP_HOST,
+              port,
+              secure,
+              sender: this.getSenderAddress(),
+            });
+          })
+          .catch((verifyErr: any) => {
+            logger.error({
+              message: 'Primary SMTP verification failed — emails will NOT deliver to real inboxes until fixed',
+              host: process.env.SMTP_HOST,
+              port,
+              secure,
+              user: process.env.SMTP_USER,
+              code: verifyErr?.code,
+              responseCode: verifyErr?.responseCode,
+              error: verifyErr?.message,
+            });
+          });
       } else {
+        if (process.env.NODE_ENV === 'production') {
+          logger.error({
+            message: 'Missing SMTP_HOST, SMTP_USER, or SMTP_PASSWORD/SMTP_PASS in production environment',
+          });
+          this.transporter = null;
+          return;
+        }
         const testAccount = await nodemailer.createTestAccount();
         this.transporter = nodemailer.createTransport({
           host: testAccount.smtp.host,
@@ -46,28 +82,45 @@ export class EmailService {
     }
   }
 
-  private async getTransporter(): Promise<nodemailer.Transporter> {
-    if (!this.transporter) {
-      await this.initTransporter();
+  private async getTransporter(): Promise<nodemailer.Transporter | null> {
+    if (this.initPromise) {
+      await this.initPromise;
     }
-    return this.transporter!;
+    if (!this.transporter) {
+      this.initPromise = this.initTransporter();
+      await this.initPromise;
+    }
+    return this.transporter;
   }
 
   /**
-   * Safe email sender: if primary SMTP fails (e.g. 535 auth error or network error),
-   * it automatically falls back to a fresh test account and prints the preview URL!
+   * Safe email sender: in development, falls back to an Ethereal preview inbox on SMTP errors.
+   * In production, logs exact SMTP failure details and rethrows so broken SMTP is never silently masked.
    */
   private async sendMailWithFallback(mailOptions: nodemailer.SendMailOptions, context: string): Promise<any> {
     try {
       const transporter = await this.getTransporter();
-      if (!transporter) throw new Error('No transporter configured');
+      if (!transporter) throw new Error('No SMTP transporter configured');
 
       const info = await transporter.sendMail(mailOptions);
       const previewUrl = nodemailer.getTestMessageUrl(info);
-      logger.info(`${context} sent successfully to ${mailOptions.to}. ${previewUrl ? `[Preview URL: ${previewUrl}]` : ''}`);
+      logger.info(
+        `${context} sent successfully from ${mailOptions.from} to ${mailOptions.to}. ${previewUrl ? `[Preview URL: ${previewUrl}]` : ''}`
+      );
       return info;
     } catch (error: any) {
-      logger.warn({ message: `Primary SMTP error for ${context}: ${error.message}. Switching to fresh test inbox fallback...` });
+      logger.error({
+        message: `Primary SMTP error for ${context}`,
+        from: mailOptions.from,
+        to: mailOptions.to,
+        code: error?.code,
+        responseCode: error?.responseCode,
+        error: error?.message,
+      });
+
+      if (process.env.NODE_ENV === 'production') {
+        throw error;
+      }
 
       try {
         const freshAccount = await nodemailer.createTestAccount();
