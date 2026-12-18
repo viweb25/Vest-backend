@@ -98,56 +98,158 @@ export class EmailService {
     }
   }
 
-  async sendVerificationEmail(to: string, token: string) {
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-    const url = `${frontendUrl}/verify-email?token=${token}`;
-    const mailOptions = {
-      from: process.env.SMTP_FROM || '"Vest Solutions" <noreply@vestsolutions.com>',
-      to,
-      subject: 'Verify your email address - Vest Solutions',
-      html: `
-        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
-          <div style="margin-bottom: 24px;">
-            <h1 style="color: #0B2340; font-size: 22px; font-weight: 700; margin: 0;">Vest Solutions</h1>
-          </div>
-          <h2 style="color: #1e293b; font-size: 18px; font-weight: 600; margin-top: 0; margin-bottom: 12px;">Confirm your email address</h2>
-          <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">
-            Thank you for registering with Vest Solutions! To complete your registration and activate your account, please verify your email address by clicking the button below:
-          </p>
-          <div style="margin: 28px 0; text-align: center;">
-            <a href="${url}" target="_blank" style="background-color: #0B2340; color: #ffffff; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 15px; display: inline-block;">
-              Verify Email Address
-            </a>
-          </div>
-          <p style="color: #64748b; font-size: 13px; line-height: 1.5; margin: 24px 0 0 0;">
-            If the button doesn't work, copy and paste this link in your browser:<br/>
-            <a href="${url}" style="color: #2563eb; word-break: break-all;">${url}</a>
-          </p>
-          <div style="margin-top: 32px; padding-top: 20px; border-top: 1px solid #f1f5f9; color: #94a3b8; font-size: 12px; line-height: 1.5;">
-            <p style="margin: 0;">This verification link will expire in 24 hours.</p>
-            <p style="margin: 4px 0 0 0;">If you didn't create an account with Vest Solutions, you can safely ignore this email.</p>
-          </div>
-        </div>
-      `,
-    };
-    await this.sendMailWithFallback(mailOptions, 'Verification Email');
+  private getSenderAddress(): string {
+    if (process.env.SMTP_FROM) {
+      return process.env.SMTP_FROM;
+    }
+    const officialEmail =
+      process.env.COMPANY_FROM_EMAIL ||
+      process.env.SMTP_USER ||
+      'info@vestinnovations.com';
+    return `"VEST Solutions" <${officialEmail}>`;
   }
 
-  async sendEmailChangeVerification(newEmail: string, token: string) {
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-    const url = `${frontendUrl}/verify-email?token=${token}`;
+  private getVerificationBaseUrl(): string {
+    const raw = (process.env.FRONTEND_URL || 'https://vestinnovations.com').replace(/\/+$/, '');
+    if (
+      process.env.NODE_ENV === 'production' &&
+      raw.startsWith('http://') &&
+      !raw.includes('localhost') &&
+      !raw.includes('127.0.0.1')
+    ) {
+      return raw.replace(/^http:\/\//, 'https://');
+    }
+    return raw;
+  }
+
+  async sendVerificationEmail(
+    to: string,
+    token: string,
+    userName?: string,
+    expiresHours = 24
+  ) {
+    const frontendUrl = this.getVerificationBaseUrl();
+    const url = `${frontendUrl}/verify-email?token=${encodeURIComponent(token)}`;
+    const displayName = userName?.trim() || to.split('@')[0] || 'Valued Customer';
+    const supportEmail = process.env.SUPPORT_EMAIL || 'info@vestinnovations.com';
+    const expiryLabel =
+      expiresHours === 1 ? '1 hour' : `${expiresHours} hours`;
+
     const mailOptions = {
-      from: process.env.SMTP_FROM || '"Vest Solutions" <noreply@vestsolutions.com>',
+      from: this.getSenderAddress(),
+      to,
+      replyTo: supportEmail,
+      subject: 'Verify Your Email Address — VEST Solutions',
+      text: [
+        `Hello ${displayName},`,
+        '',
+        'Welcome to VEST Solutions! Thank you for registering an account with us.',
+        'Please verify your email address to activate your account by opening the link below:',
+        '',
+        url,
+        '',
+        `This verification link will expire in ${expiryLabel} and can only be used once.`,
+        '',
+        `Need assistance? Contact our support team at ${supportEmail}.`,
+        `© ${new Date().getFullYear()} VEST Innovations Private Limited. All rights reserved.`,
+      ].join('\n'),
+      html: `
+        <!DOCTYPE html>
+        <html lang="en">
+          <body style="margin:0;padding:0;background-color:#F4F6F9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0B2340;">
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F4F6F9;padding:32px 16px;">
+              <tr>
+                <td align="center">
+                  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:12px;overflow:hidden;">
+                    <tr>
+                      <td style="height:5px;background-color:#E7651A;font-size:0;line-height:0;">&nbsp;</td>
+                    </tr>
+                    <tr>
+                      <td style="background-color:#0B2340;padding:24px 32px;">
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                          <tr>
+                            <td>
+                              <span style="display:inline-block;background-color:#E7651A;color:#FFFFFF;font-weight:800;font-size:15px;padding:6px 10px;border-radius:6px;letter-spacing:0.5px;">V</span>
+                              <span style="color:#FFFFFF;font-size:20px;font-weight:800;letter-spacing:0.5px;margin-left:10px;vertical-align:middle;">VEST Solutions</span>
+                            </td>
+                          </tr>
+                        </table>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style="padding:32px;">
+                        <h1 style="margin:0 0 14px 0;font-size:22px;line-height:1.3;font-weight:800;color:#0B2340;">
+                          Verify Your Email Address
+                        </h1>
+                        <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;color:#334155;">
+                          Hello <strong>${this.escapeHtml(displayName)}</strong>,
+                        </p>
+                        <p style="margin:0 0 24px 0;font-size:15px;line-height:1.6;color:#475569;">
+                          Welcome to <strong>VEST Solutions</strong>. Thank you for creating an account with us. To complete your registration and activate access to engineering consultations, product enquiries, and project tracking, please verify your email address below.
+                        </p>
+                        <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 auto 24px auto;">
+                          <tr>
+                            <td align="center" style="border-radius:8px;background-color:#E7651A;">
+                              <a href="${url}" target="_blank" style="display:inline-block;padding:14px 30px;font-size:14px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;color:#FFFFFF;text-decoration:none;border-radius:8px;">
+                                Verify Email Address
+                              </a>
+                            </td>
+                          </tr>
+                        </table>
+                        <div style="background-color:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:14px 16px;margin-bottom:20px;">
+                          <p style="margin:0 0 6px 0;font-size:12px;font-weight:700;color:#0B2340;text-transform:uppercase;letter-spacing:0.6px;">
+                            Security &amp; Expiration Notice
+                          </p>
+                          <p style="margin:0;font-size:13px;line-height:1.5;color:#64748B;">
+                            This verification link is valid for <strong>${this.escapeHtml(expiryLabel)}</strong> and can only be used once. If you did not create a VEST Solutions account, you may safely ignore this email.
+                          </p>
+                        </div>
+                        <p style="margin:0 0 6px 0;font-size:13px;line-height:1.5;color:#64748B;">
+                          If the button above does not work, copy and paste this link into your browser:
+                        </p>
+                        <p style="margin:0;font-size:12px;line-height:1.5;word-break:break-all;">
+                          <a href="${url}" target="_blank" style="color:#1D79C5;text-decoration:underline;">${url}</a>
+                        </p>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style="background-color:#F8FAFC;border-top:1px solid #E2E8F0;padding:20px 32px;font-size:12px;line-height:1.6;color:#64748B;">
+                        <p style="margin:0 0 4px 0;">
+                          Need help? Contact us at <a href="mailto:${this.escapeHtml(supportEmail)}" style="color:#0B2340;font-weight:600;text-decoration:none;">${this.escapeHtml(supportEmail)}</a>
+                        </p>
+                        <p style="margin:0;color:#94A3B8;">
+                          &copy; ${new Date().getFullYear()} VEST Innovations Private Limited. All rights reserved.
+                        </p>
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+            </table>
+          </body>
+        </html>
+      `,
+    };
+    return this.sendMailWithFallback(mailOptions, 'Verification Email');
+  }
+
+  async sendEmailChangeVerification(newEmail: string, token: string, expiresHours = 24) {
+    const frontendUrl = this.getVerificationBaseUrl();
+    const url = `${frontendUrl}/verify-email?token=${encodeURIComponent(token)}`;
+    const supportEmail = process.env.SUPPORT_EMAIL || 'info@vestinnovations.com';
+    const mailOptions = {
+      from: this.getSenderAddress(),
       to: newEmail,
-      subject: 'Confirm your new email address - Vest Solutions',
+      replyTo: supportEmail,
+      subject: 'Confirm Your New Email Address — VEST Solutions',
       html: `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 580px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px; background-color: #ffffff;">
           <div style="margin-bottom: 24px;">
-            <h1 style="color: #0B2340; font-size: 22px; font-weight: 700; margin: 0;">Vest Solutions</h1>
+            <h1 style="color: #0B2340; font-size: 22px; font-weight: 700; margin: 0;">VEST Solutions</h1>
           </div>
           <h2 style="color: #1e293b; font-size: 18px; font-weight: 600; margin-top: 0; margin-bottom: 12px;">Confirm Email Address Change</h2>
           <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">
-            You requested to change your account email to <strong>${newEmail}</strong>. Please confirm this change by clicking the button below:
+            You requested to change your account email to <strong>${this.escapeHtml(newEmail)}</strong>. Please confirm this change within ${expiresHours} hours by clicking the button below:
           </p>
           <div style="margin: 28px 0; text-align: center;">
             <a href="${url}" target="_blank" style="background-color: #0B2340; color: #ffffff; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 15px; display: inline-block;">

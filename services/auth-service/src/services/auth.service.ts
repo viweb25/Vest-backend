@@ -2,10 +2,20 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
-import { AuthenticationError, ConflictError, NotFoundError } from '../utils/errors';
+import { AppError, AuthenticationError, AuthorizationError, ConflictError, NotFoundError } from '../utils/errors';
 import { emailService } from './email.service';
+import { logger } from '../utils/logger';
 
 export class AuthService {
+  private hashVerificationToken(rawToken: string): string {
+    return crypto.createHash('sha256').update(rawToken).digest('hex');
+  }
+
+  private getVerificationExpiryHours(): number {
+    const parsed = parseFloat(process.env.EMAIL_VERIFICATION_EXPIRES_HOURS || '24');
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 24;
+  }
+
   private generateTokens(userId: string) {
     const accessToken = jwt.sign(
       { id: userId },
@@ -20,7 +30,10 @@ export class AuthService {
   }
 
   async register(data: any, ipAddress: string, userAgent: string) {
-    const existingUser = await prisma.user.findUnique({ where: { email: data.email } });
+    const normalizedEmail = String(data.email || '').trim().toLowerCase();
+    const displayName = String(data.name || '').trim() || normalizedEmail.split('@')[0];
+
+    const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existingUser) {
       throw new ConflictError('Email already in use');
     }
@@ -28,34 +41,51 @@ export class AuthService {
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(data.password, salt);
 
-    const { user, verificationToken } = await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          name: data.email.split('@')[0],
-          email: data.email,
-          passwordHash,
-          profile: {
-            create: {},
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const hashedToken = this.hashVerificationToken(rawToken);
+    const expiresHours = this.getVerificationExpiryHours();
+    const expiresAt = new Date(Date.now() + expiresHours * 60 * 60 * 1000);
+
+    let user: any;
+    try {
+      user = await prisma.$transaction(async (tx) => {
+        const createdUser = await tx.user.create({
+          data: {
+            name: displayName,
+            email: normalizedEmail,
+            passwordHash,
+            emailVerified: false,
+            profile: {
+              create: {},
+            },
           },
-        },
-      });
+        });
 
-      const verificationToken = crypto.randomBytes(32).toString('hex');
-      await tx.emailVerificationToken.create({
-        data: {
-          userId: user.id,
-          token: verificationToken,
-          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
-        },
-      });
+        await tx.emailVerificationToken.create({
+          data: {
+            userId: createdUser.id,
+            token: hashedToken,
+            expiresAt,
+          },
+        });
 
-      return { user, verificationToken };
-    });
+        return createdUser;
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002') {
+        throw new ConflictError('Email already in use');
+      }
+      throw err;
+    }
 
     try {
-      await emailService.sendVerificationEmail(user.email, verificationToken);
-    } catch (err) {
-      console.error('Failed to send verification email:', err);
+      await emailService.sendVerificationEmail(user.email, rawToken, user.name, expiresHours);
+    } catch (err: any) {
+      logger.error({
+        message: 'Failed to send verification email during registration',
+        userId: user.id,
+        error: err?.message,
+      });
     }
 
     return {
@@ -76,6 +106,12 @@ export class AuthService {
       throw new AuthenticationError('Invalid credentials');
     }
 
+    if (!user.passwordHash && (user.googleId || user.githubId)) {
+      throw new AuthenticationError(
+        'This account uses Google Sign-In. Please click Continue with Google.'
+      );
+    }
+
     const isMatch = user.passwordHash ? await bcrypt.compare(data.password, user.passwordHash) : false;
 
     await prisma.loginAttempt.create({
@@ -91,7 +127,7 @@ export class AuthService {
     }
 
     if (!user.emailVerified) {
-      throw new AuthenticationError('Please verify your email address before logging in. Check your inbox for the verification link.');
+      throw new AuthorizationError('Please verify your email address before logging in.');
     }
 
     const { accessToken, refreshToken, tokenHash } = this.generateTokens(user.id);
@@ -297,30 +333,36 @@ export class AuthService {
     };
   }
 
-  async verifyEmail(token: string) {
-    if (!token) {
+  async verifyEmail(rawToken: string) {
+    const cleanToken = String(rawToken || '').trim();
+    if (!cleanToken) {
       throw new AuthenticationError('Verification token is required');
     }
 
+    const hashedToken = this.hashVerificationToken(cleanToken);
     const verification = await prisma.emailVerificationToken.findUnique({
-      where: { token },
+      where: { token: hashedToken },
       include: { user: true },
     });
 
     if (!verification) {
-      throw new AuthenticationError('Invalid or expired verification token');
+      throw new AuthenticationError(
+        'Invalid or already used verification link. Please request a new verification email.'
+      );
     }
 
     if (verification.expiresAt < new Date()) {
       await prisma.emailVerificationToken.delete({ where: { id: verification.id } }).catch(() => {});
-      throw new AuthenticationError('Verification token has expired. Please request a new verification link.');
+      throw new AuthenticationError(
+        'Verification link has expired. Please request a new verification email.'
+      );
     }
 
     // Check if this token is an EMAIL_CHANGE token
     let newEmailToSet: string | null = null;
     try {
       const decoded = jwt.verify(
-        token,
+        cleanToken,
         process.env.JWT_ACCESS_SECRET || 'supersecret_access'
       ) as any;
       if (decoded && decoded.type === 'EMAIL_CHANGE' && decoded.newEmail) {
@@ -332,7 +374,7 @@ export class AuthService {
 
     if (newEmailToSet) {
       const emailConflict = await prisma.user.findUnique({
-        where: { email: newEmailToSet }
+        where: { email: newEmailToSet },
       });
       if (emailConflict && emailConflict.id !== verification.userId) {
         throw new ConflictError('This email is already in use by another account');
@@ -340,27 +382,36 @@ export class AuthService {
 
       const oldEmail = verification.user.email;
 
-      await prisma.$transaction([
-        prisma.user.update({
+      await prisma.$transaction(async (tx) => {
+        const consumed = await tx.emailVerificationToken.deleteMany({
+          where: { id: verification.id, token: hashedToken },
+        });
+        if (consumed.count === 0) {
+          throw new AuthenticationError(
+            'Invalid or already used verification link. Please request a new verification email.'
+          );
+        }
+
+        await tx.user.update({
           where: { id: verification.userId },
           data: { email: newEmailToSet, emailVerified: true },
-        }),
-        prisma.emailVerificationToken.deleteMany({
+        });
+        await tx.emailVerificationToken.deleteMany({
           where: { userId: verification.userId },
-        }),
-        prisma.auditLog.create({
+        });
+        await tx.auditLog.create({
           data: {
             userId: verification.userId,
             action: 'EMAIL_CHANGED',
             details: `Email changed from ${oldEmail} to ${newEmailToSet}`,
           },
-        }),
-      ]);
+        });
+      });
 
       try {
         await emailService.sendEmailChangeAlert(oldEmail, newEmailToSet);
-      } catch (err) {
-        console.error('Failed to send email change alert to old email:', err);
+      } catch (err: any) {
+        logger.error({ message: 'Failed to send email change alert to old email', error: err?.message });
       }
 
       return {
@@ -374,25 +425,35 @@ export class AuthService {
       };
     }
 
-    // Update user to emailVerified: true and remove all verification tokens for this user
-    await prisma.$transaction([
-      prisma.user.update({
+    // Consume single-use token atomically and mark user verified
+    await prisma.$transaction(async (tx) => {
+      const consumed = await tx.emailVerificationToken.deleteMany({
+        where: { id: verification.id, token: hashedToken },
+      });
+      if (consumed.count === 0) {
+        throw new AuthenticationError(
+          'Invalid or already used verification link. Please request a new verification email.'
+        );
+      }
+
+      await tx.user.update({
         where: { id: verification.userId },
         data: { emailVerified: true },
-      }),
-      prisma.emailVerificationToken.deleteMany({
+      });
+      await tx.emailVerificationToken.deleteMany({
         where: { userId: verification.userId },
-      }),
-      prisma.auditLog.create({
+      });
+      await tx.auditLog.create({
         data: {
           userId: verification.userId,
           action: 'EMAIL_VERIFIED',
         },
-      }),
-    ]);
+      });
+    });
 
     return {
-      message: 'Email verified successfully. You can now log in.',
+      message:
+        'Your email address has been successfully verified. Your account is now active. You can return to the VEST website and log in using your registered credentials.',
       user: {
         id: verification.user.id,
         email: verification.user.email,
@@ -438,24 +499,26 @@ export class AuthService {
       newEmail: newEmail.toLowerCase(),
       type: 'EMAIL_CHANGE',
     };
-    const verificationToken = jwt.sign(
+    const expiresHours = this.getVerificationExpiryHours();
+    const rawToken = jwt.sign(
       changeTokenPayload,
       process.env.JWT_ACCESS_SECRET || 'supersecret_access',
-      { expiresIn: '24h' }
+      { expiresIn: `${expiresHours}h` as any }
     );
+    const hashedToken = this.hashVerificationToken(rawToken);
 
     await prisma.emailVerificationToken.create({
       data: {
         userId,
-        token: verificationToken,
-        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
+        token: hashedToken,
+        expiresAt: new Date(Date.now() + expiresHours * 60 * 60 * 1000),
       },
     });
 
     try {
-      await emailService.sendEmailChangeVerification(newEmail, verificationToken);
-    } catch (err) {
-      console.error('Failed to send email change verification email:', err);
+      await emailService.sendEmailChangeVerification(newEmail, rawToken, expiresHours);
+    } catch (err: any) {
+      logger.error({ message: 'Failed to send email change verification email', error: err?.message });
     }
 
     return {
@@ -465,37 +528,62 @@ export class AuthService {
   }
 
   async resendVerification(email: string) {
-    const user = await prisma.user.findUnique({ where: { email } });
-    if (!user) {
-      return { message: 'If an account exists with this email, a verification link has been sent.' };
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const genericMessage =
+      'If an account exists with this email and is pending verification, a verification link has been sent.';
+
+    const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    if (!user || user.emailVerified) {
+      return { message: genericMessage };
     }
 
-    if (user.emailVerified) {
-      return { message: 'This email is already verified. You can log in directly.' };
+    const cooldownSeconds = parseInt(
+      process.env.RESEND_VERIFICATION_COOLDOWN_SECONDS || '60',
+      10
+    );
+    if (Number.isFinite(cooldownSeconds) && cooldownSeconds > 0) {
+      const latestToken = await prisma.emailVerificationToken.findFirst({
+        where: { userId: user.id },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (latestToken) {
+        const elapsedSec = Math.floor((Date.now() - latestToken.createdAt.getTime()) / 1000);
+        if (elapsedSec < cooldownSeconds) {
+          // Silently enforce per-account cooldown without leaking account existence
+          return { message: genericMessage };
+        }
+      }
     }
 
-    // Delete any old tokens for this user
-    await prisma.emailVerificationToken.deleteMany({
-      where: { userId: user.id },
-    });
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const hashedToken = this.hashVerificationToken(rawToken);
+    const expiresHours = this.getVerificationExpiryHours();
+    const expiresAt = new Date(Date.now() + expiresHours * 60 * 60 * 1000);
 
-    // Generate new token
-    const verificationToken = crypto.randomBytes(32).toString('hex');
-    await prisma.emailVerificationToken.create({
-      data: {
-        userId: user.id,
-        token: verificationToken,
-        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
-      },
-    });
+    await prisma.$transaction([
+      prisma.emailVerificationToken.deleteMany({
+        where: { userId: user.id },
+      }),
+      prisma.emailVerificationToken.create({
+        data: {
+          userId: user.id,
+          token: hashedToken,
+          expiresAt,
+        },
+      }),
+    ]);
 
     try {
-      await emailService.sendVerificationEmail(user.email, verificationToken);
-    } catch (err) {
-      console.error('Failed to send verification email:', err);
+      await emailService.sendVerificationEmail(user.email, rawToken, user.name, expiresHours);
+    } catch (err: any) {
+      logger.error({
+        message: 'Failed to resend verification email',
+        userId: user.id,
+        error: err?.message,
+      });
     }
 
-    return { message: 'Verification link sent to your email.' };
+    return { message: genericMessage };
   }
 }
 
