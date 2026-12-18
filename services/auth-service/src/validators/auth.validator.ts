@@ -2,7 +2,13 @@ import { z } from 'zod';
 
 export const registerSchema = z.object({
   body: z.object({
-    email: z.string().email('Invalid email format').transform((val) => val.toLowerCase()),
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Name must be at least 2 characters')
+      .max(120, 'Name is too long')
+      .optional(),
+    email: z.string().trim().email('Invalid email format').transform((val) => val.toLowerCase()),
     password: z
       .string()
       .min(8, 'Password must be at least 8 characters')
@@ -43,14 +49,26 @@ export const resetPasswordSchema = z.object({
   }),
 });
 
-export const verifyEmailSchema = z.object({
-  body: z.object({
-    token: z.string().min(1, 'Token is required'),
-  }).optional(),
-  query: z.object({
-    token: z.string().min(1, 'Token is required'),
-  }).optional(),
-});
+export const verifyEmailSchema = z
+  .object({
+    body: z
+      .object({
+        token: z.string().optional(),
+      })
+      .optional(),
+    query: z
+      .object({
+        token: z.string().optional(),
+      })
+      .optional(),
+  })
+  .refine(
+    (data) => Boolean((data.body?.token || data.query?.token)?.trim()),
+    {
+      message: 'Token is required',
+      path: ['token'],
+    }
+  );
 
 export const resendVerificationSchema = z.object({
   body: z.object({

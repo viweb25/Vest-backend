@@ -67,8 +67,10 @@ export class AuthController {
         await authService.logout(req.user.id, refreshToken);
       }
 
-      res.clearCookie('refresh_token');
-      res.clearCookie('access_token');
+      const domain = process.env.COOKIE_DOMAIN || undefined;
+      const clearOpts = { ...(domain ? { domain } : {}), path: '/' };
+      res.clearCookie('refresh_token', clearOpts);
+      res.clearCookie('access_token', clearOpts);
       
       res.json({
         success: true,
@@ -121,8 +123,10 @@ export class AuthController {
         user,
       });
     } catch (error) {
-      res.clearCookie('refresh_token');
-      res.clearCookie('access_token');
+      const domain = process.env.COOKIE_DOMAIN || undefined;
+      const clearOpts = { ...(domain ? { domain } : {}), path: '/' };
+      res.clearCookie('refresh_token', clearOpts);
+      res.clearCookie('access_token', clearOpts);
       next(error);
     }
   }

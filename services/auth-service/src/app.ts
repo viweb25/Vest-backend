@@ -11,8 +11,42 @@ import { apiRateLimiter } from './middleware/rate-limit.middleware';
 import { NotFoundError } from './utils/errors';
 import { prisma } from './lib/prisma';
 import { testConnection } from './lib/db';
+import { logger } from './utils/logger';
+
+/**
+ * Resolve a safe Express `trust proxy` configuration from `TRUST_PROXY`.
+ * Never returns `true` (which allows trivial X-Forwarded-For spoofing).
+ */
+export function resolveTrustProxySetting(rawValue: string | undefined = process.env.TRUST_PROXY): boolean | number | string {
+  if (!rawValue || !rawValue.trim()) {
+    return 1;
+  }
+
+  const trimmed = rawValue.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (lower === 'true') {
+    logger.warn({
+      message: 'Ignoring insecure TRUST_PROXY=true setting; falling back to 1 trusted proxy hop',
+    });
+    return 1;
+  }
+
+  if (lower === 'false' || lower === '0') {
+    return false;
+  }
+
+  if (/^\d+$/.test(trimmed)) {
+    return Number.parseInt(trimmed, 10);
+  }
+
+  return trimmed;
+}
 
 const app = express();
+
+// Trust explicitly configured reverse proxy hops/subnets (default: 1 hop for local Nginx)
+app.set('trust proxy', resolveTrustProxySetting());
 
 // Middleware
 app.use(helmet());
