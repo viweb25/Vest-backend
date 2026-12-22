@@ -1,4 +1,4 @@
-import nodemailer from 'nodemailer';
+  import nodemailer from 'nodemailer';
 import { logger } from '../utils/logger';
 
 export class EmailService {
@@ -42,6 +42,9 @@ export class EmailService {
               port,
               secure,
               sender: this.getSenderAddress(),
+              adminRecipient: this.getAdminRecipient(),
+              consultationRecipient:
+                process.env.CONSULTATION_TO_EMAIL || this.getAdminRecipient(),
             });
           })
           .catch((verifyErr: any) => {
@@ -160,6 +163,16 @@ export class EmailService {
       process.env.SMTP_USER ||
       'info@vestinnovations.com';
     return `"VEST Solutions" <${officialEmail}>`;
+  }
+
+  private getAdminRecipient(): string {
+    return (
+      process.env.ADMIN_EMAIL ||
+      process.env.CONSULTATION_TO_EMAIL ||
+      process.env.COMPANY_FROM_EMAIL ||
+      process.env.SMTP_USER ||
+      'info@vestinnovations.com'
+    );
   }
 
   private getVerificationBaseUrl(): string {
@@ -325,7 +338,7 @@ export class EmailService {
 
   async sendEmailChangeAlert(oldEmail: string, newEmail: string) {
     const mailOptions = {
-      from: process.env.SMTP_FROM || '"Vest Solutions" <noreply@vestsolutions.com>',
+      from: this.getSenderAddress(),
       to: oldEmail,
       subject: 'Security Notice: Your email address was updated - Vest Solutions',
       html: `
@@ -347,9 +360,9 @@ export class EmailService {
   }
 
   async sendPasswordResetEmail(to: string, token: string) {
-    const url = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/reset-password?token=${token}`;
+    const url = `${this.getVerificationBaseUrl()}/reset-password?token=${encodeURIComponent(token)}`;
     const mailOptions = {
-      from: process.env.SMTP_FROM || '"Vest Solutions" <noreply@vestsolutions.com>',
+      from: this.getSenderAddress(),
       to,
       subject: 'Reset your password',
       html: `<p>You requested a password reset. Click the link below to reset your password:</p><p><a href="${url}">${url}</a></p>`,
@@ -359,10 +372,10 @@ export class EmailService {
 
   async sendWelcomeEmail(to: string, name: string) {
     const mailOptions = {
-      from: process.env.SMTP_FROM || '"Vest Solutions" <noreply@vestsolutions.com>',
+      from: this.getSenderAddress(),
       to,
       subject: 'Welcome to Vest Solutions',
-      html: `<p>Hi ${name},</p><p>Welcome to Vest Solutions! We are glad you are here.</p>`,
+      html: `<p>Hi ${this.escapeHtml(name)},</p><p>Welcome to Vest Solutions! We are glad you are here.</p>`,
     };
     await this.sendMailWithFallback(mailOptions, 'Welcome Email');
   }
@@ -384,8 +397,9 @@ export class EmailService {
     });
 
     const mailOptions = {
-      from: process.env.SMTP_FROM || `"Vest Solutions" <${process.env.SMTP_USER || 'consulting@vestsolutions.com'}>`,
+      from: this.getSenderAddress(),
       to,
+      replyTo: process.env.SUPPORT_EMAIL || 'info@vestinnovations.com',
       subject: `Requirement Submitted Successfully - Meeting Scheduled!`,
       html: `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.05);">
@@ -485,10 +499,12 @@ export class EmailService {
 
   /**
    * Admin Notification Email:
-   * Sent to admin@viwebsync.com with complete client details, technical requirements, and the same meeting link!
+   * Sent to configured ADMIN_EMAIL with complete client details and technical requirements.
+   * When `meetingLink` is omitted, sends an immediate Review-Stage Lead Alert (triggered when clicking Review & Submit).
+   * When `meetingLink` is provided, sends the Confirmed Meeting Alert (triggered on final Submit).
    */
-  async sendBookingNotificationToAdmin(data: any, meetingLink: string) {
-    const adminEmail = process.env.ADMIN_EMAIL || 'admin@viwebsync.com';
+  async sendBookingNotificationToAdmin(data: any, meetingLink?: string) {
+    const adminEmail = this.getAdminRecipient();
     const clientName = data.clientName || data.name || 'New Client';
     const company = data.companyName || 'Not specified';
     const scheduledTime = data.bestTimeToContact || 'Morning (9:00 AM - 12:00 PM IST)';
@@ -503,18 +519,16 @@ export class EmailService {
       ? data.subCategories.join(', ')
       : 'None';
 
-    const mailOptions = {
-      from: process.env.SMTP_FROM || `"Vest Solutions Alert" <${process.env.SMTP_USER || 'alerts@vestsolutions.com'}>`,
-      to: adminEmail,
-      subject: `🚨 New Enquiry: ${clientName} (${company}) - Meeting Scheduled!`,
-      html: `
-        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 680px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
-          <div style="background-color: #0B2540; padding: 24px 28px;">
-            <h2 style="color: #ffffff; margin: 0; font-size: 19px; font-weight: 800;">🚨 NEW CLIENT REQUIREMENT &amp; MEETING SCHEDULED</h2>
-            <p style="color: #94a3b8; font-size: 13px; margin: 4px 0 0 0;">Received: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</p>
-          </div>
+    const hasMeeting = Boolean(meetingLink && meetingLink.trim());
+    const subject = hasMeeting
+      ? `🚨 New Enquiry: ${clientName} (${company}) - Meeting Scheduled!`
+      : `📋 New Enquiry Ready for Review: ${clientName} (${company})`;
+    const headerTitle = hasMeeting
+      ? '🚨 NEW CLIENT REQUIREMENT &amp; MEETING SCHEDULED'
+      : '📋 NEW CLIENT REQUIREMENT (REVIEW STAGE)';
 
-          <div style="padding: 28px;">
+    const topStatusBox = hasMeeting
+      ? `
             <!-- Meeting Box for Admin -->
             <div style="background: #FFF7ED; border: 2px solid #F2670E; border-radius: 14px; padding: 20px; margin-bottom: 24px;">
               <div style="font-size: 12px; font-weight: 800; color: #C2410C; text-transform: uppercase; margin-bottom: 6px;">
@@ -534,6 +548,32 @@ export class EmailService {
                 </a>
               </div>
             </div>
+        `
+      : `
+            <div style="background: #EFF6FF; border: 2px solid #1D79C5; border-radius: 14px; padding: 18px 20px; margin-bottom: 24px;">
+              <div style="font-size: 12px; font-weight: 800; color: #1D79C5; text-transform: uppercase; margin-bottom: 6px;">
+                CLIENT PROCEEDED TO REVIEW &amp; SUBMIT STEP
+              </div>
+              <div style="font-size: 13px; color: #0B2540; line-height: 1.5;">
+                The client just completed Step 3 and moved to the <strong>Review &amp; Submit</strong> screen. A Google Meet link and confirmation email will be issued as soon as they click final <strong>Confirm &amp; Schedule Meeting</strong>.
+              </div>
+            </div>
+        `;
+
+    const mailOptions = {
+      from: this.getSenderAddress(),
+      to: adminEmail,
+      ...(data.email ? { replyTo: data.email } : {}),
+      subject,
+      html: `
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 680px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
+          <div style="background-color: #0B2540; padding: 24px 28px;">
+            <h2 style="color: #ffffff; margin: 0; font-size: 19px; font-weight: 800;">${headerTitle}</h2>
+            <p style="color: #94a3b8; font-size: 13px; margin: 4px 0 0 0;">Received: ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</p>
+          </div>
+
+          <div style="padding: 28px;">
+            ${topStatusBox}
 
             <!-- Client Info Table -->
             <h3 style="color: #0B2540; font-size: 16px; margin: 0 0 12px 0; border-bottom: 2px solid #e2e8f0; padding-bottom: 6px;">
@@ -656,9 +696,7 @@ export class EmailService {
     requirements?: string | null;
   }) {
     const adminEmail =
-      process.env.CONSULTATION_TO_EMAIL ||
-      process.env.ADMIN_EMAIL ||
-      'admin@viwebsync.com';
+      process.env.CONSULTATION_TO_EMAIL || this.getAdminRecipient();
     const fullPhone = `${consultation.phoneCountryCode || '+91'} ${consultation.phone}`.trim();
     const designation = consultation.designation?.trim() || 'Not specified';
     const location = consultation.location?.trim() || 'Not specified';
@@ -666,9 +704,7 @@ export class EmailService {
       consultation.requirements?.trim() || 'No additional technical notes provided.';
 
     const mailOptions = {
-      from:
-        process.env.SMTP_FROM ||
-        `"Vest Solutions Alert" <${process.env.SMTP_USER || 'alerts@vestsolutions.com'}>`,
+      from: this.getSenderAddress(),
       to: adminEmail,
       replyTo: consultation.email,
       subject: `[${consultation.referenceId}] Technical Consultation: ${consultation.productName} — ${consultation.companyName}`,
@@ -733,10 +769,9 @@ export class EmailService {
   }) {
     const fullPhone = `${consultation.phoneCountryCode || '+91'} ${consultation.phone}`.trim();
     const mailOptions = {
-      from:
-        process.env.SMTP_FROM ||
-        `"Vest Solutions" <${process.env.SMTP_USER || 'noreply@vestsolutions.com'}>`,
+      from: this.getSenderAddress(),
       to: consultation.email,
+      replyTo: process.env.SUPPORT_EMAIL || 'info@vestinnovations.com',
       subject: `[${consultation.referenceId}] Technical Enquiry Received — ${consultation.productName}`,
       html: `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; color: #0B2340; padding: 24px; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0;">

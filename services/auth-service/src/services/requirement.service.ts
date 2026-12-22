@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { NotFoundError, AuthorizationError } from '../utils/errors';
 import { emailService } from './email.service';
+import { emailValidationService } from './email-validation.service';
 import { logger } from '../utils/logger';
 import crypto from 'crypto';
 
@@ -16,9 +17,50 @@ function generateMeetingLink(): string {
 }
 
 export class RequirementService {
+  async notifyAdminOnReview(data: any) {
+    const meetingLink =
+      typeof data.meetingLink === 'string' && data.meetingLink.startsWith('https://meet.google.com/')
+        ? data.meetingLink
+        : generateMeetingLink();
+    const rawEmail = String(data.email || '').trim();
+    const clientEmail = rawEmail
+      ? await emailValidationService.assertValidEmailForSubmission(rawEmail)
+      : '';
+    const clientName = data.clientName || data.name || 'Valued Client';
+
+    const emailPayload = {
+      ...data,
+      clientName,
+      email: clientEmail,
+      meetingLink,
+      supportType: data.supportType || 'Remote support',
+    };
+
+    try {
+      await emailService.sendBookingNotificationToAdmin(emailPayload, meetingLink);
+      return { emailSent: true, meetingLink };
+    } catch (err: any) {
+      logger.error({
+        message: 'Failed to send admin review-stage notification email',
+        adminEmail:
+          process.env.ADMIN_EMAIL ||
+          process.env.CONSULTATION_TO_EMAIL ||
+          'info@vestinnovations.com',
+        error: err?.message,
+      });
+      return { emailSent: false, meetingLink };
+    }
+  }
+
   async createRequirement(userId: string | undefined, data: any) {
-    const meetingLink = generateMeetingLink();
-    const clientEmail = data.email || '';
+    const meetingLink =
+      typeof data.meetingLink === 'string' && data.meetingLink.startsWith('https://meet.google.com/')
+        ? data.meetingLink
+        : generateMeetingLink();
+    const rawEmail = String(data.email || '').trim();
+    const clientEmail = rawEmail
+      ? await emailValidationService.assertValidEmailForSubmission(rawEmail)
+      : '';
     const clientName = data.clientName || data.name || 'Valued Client';
     
     // Normalize supportType for Prisma enum
@@ -135,13 +177,37 @@ export class RequirementService {
       supportType: data.supportType || 'Remote support',
     };
 
-    // Send confirmation to User
+    // Send confirmation to User and notification to Admin independently
+    const emailTasks: Promise<void>[] = [];
     if (clientEmail) {
-      await emailService.sendBookingConfirmationToUser(clientEmail, emailPayload, meetingLink);
+      emailTasks.push(
+        emailService
+          .sendBookingConfirmationToUser(clientEmail, emailPayload, meetingLink)
+          .catch((err: any) => {
+            logger.error({
+              message: 'Failed to send user booking confirmation email',
+              to: clientEmail,
+              error: err?.message,
+            });
+          })
+      );
     }
 
-    // Send alert to Admin
-    await emailService.sendBookingNotificationToAdmin(emailPayload, meetingLink);
+    if (!data.skipAdminEmail) {
+      emailTasks.push(
+        emailService
+          .sendBookingNotificationToAdmin(emailPayload, meetingLink)
+          .catch((err: any) => {
+            logger.error({
+              message: 'Failed to send admin booking notification email',
+              adminEmail: process.env.ADMIN_EMAIL || process.env.CONSULTATION_TO_EMAIL || 'info@vestinnovations.com',
+              error: err?.message,
+            });
+          })
+      );
+    }
+
+    await Promise.all(emailTasks);
 
     return {
       ...requirement,
