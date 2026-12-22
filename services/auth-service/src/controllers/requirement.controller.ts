@@ -1,8 +1,34 @@
 import { Request, Response, NextFunction } from 'express';
 import { requirementService } from '../services/requirement.service';
+import { emailValidationService } from '../services/email-validation.service';
 import { AuthRequest } from '../middleware/auth.middleware';
 
 export class RequirementController {
+  async validateEmail(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await emailValidationService.validateEmail(req.body?.email);
+      res.status(200).json({
+        success: true,
+        ...result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async notifyAdminOnReview(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const result = await requirementService.notifyAdminOnReview(req.body);
+      res.status(200).json({
+        success: true,
+        message: 'Admin notified of booking details.',
+        data: result,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async createRequirement(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const userId = req.user?.id;

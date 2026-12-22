@@ -160,6 +160,30 @@ export const resendVerificationRateLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+export const emailValidationRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 45, // Limit each IP to 45 DNS email checks per minute
+  keyGenerator: (req) => resolveClientIp(req),
+  message: 'Too many email validation checks from this IP, please wait a moment',
+  handler: (req, res, next, options) => {
+    next(new AppError(options.message, options.statusCode, 'RATE_LIMIT_ERROR'));
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+export const bookingLeadRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20, // Limit each IP to 20 review-stage admin alert requests per 15 minutes
+  keyGenerator: (req) => resolveClientIp(req),
+  message: 'Too many booking requests from this IP, please wait a few minutes',
+  handler: (req, res, next, options) => {
+    next(new AppError(options.message, options.statusCode, 'RATE_LIMIT_ERROR'));
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 export const apiRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100, // Limit each IP to 100 requests per windowMs

@@ -1,5 +1,11 @@
 import { z } from 'zod';
 
+export const validateRequirementEmailSchema = z.object({
+  body: z.object({
+    email: z.string({ required_error: 'Email address is required' }).trim().min(1, 'Email address is required'),
+  }),
+});
+
 export const requirementSchema = z.object({
   body: z.object({
     // Client & Contact Information
@@ -48,6 +54,10 @@ export const requirementSchema = z.object({
     plcSoftwareVersion: z.string().optional(),
     plcIoCount: z.string().optional(),
     plcProjectStatus: z.string().optional(),
+
+    // Flow coordination (reuse preview meetingLink & avoid duplicate admin email)
+    meetingLink: z.string().url().optional(),
+    skipAdminEmail: z.boolean().optional(),
   }),
 });
 
