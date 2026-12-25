@@ -6,6 +6,7 @@ import authRoutes from './routes/auth.routes';
 import profileRoutes from './routes/profile.routes';
 import requirementRoutes from './routes/requirement.routes';
 import consultationRoutes from './routes/consultation.routes';
+import geoRoutes from './routes/geo.routes';
 import { errorHandler } from './middleware/error.middleware';
 import { apiRateLimiter } from './middleware/rate-limit.middleware';
 import { NotFoundError } from './utils/errors';
@@ -103,6 +104,7 @@ app.use('/api/profile', profileRoutes);
 app.use('/api/requirements', requirementRoutes);
 app.use('/api/consultations', consultationRoutes);
 app.use('/api/consultation', consultationRoutes);
+app.use('/api/geo', geoRoutes);
 
 // 404 Handler
 app.use('*', (req, res, next) => {
