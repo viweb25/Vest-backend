@@ -5,6 +5,7 @@ import { normalizeIp, resolveClientIp } from '../middleware/rate-limit.middlewar
 
 export type SupportedLanguage =
   | 'en'
+  | 'ta'
   | 'es'
   | 'ar'
   | 'fr'
